@@ -3,8 +3,12 @@
 /**
  * /help — Components V2 command menu.
  *
- * Visible to everyone (no admin check here), but panel-management commands
- * themselves are admin-only — the panel says so up front.
+ * Visible to everyone (no admin check here). Panel-management and
+ * billing-admin commands are admin-only; billing commands
+ * (register/verify/wallet/shop/orders/invoices/services) are open to
+ * everyone with a verified account — the panel says so up front.
+ *
+ * Credit: Its2Pawan
  */
 
 const fs = require('node:fs');
@@ -21,6 +25,20 @@ const FALLBACK_COMMANDS = [
   {
     name: 'admin',
     description: 'Admin sections: nodes, users, nests, eggs, allocations, databases, backups, schedules',
+  },
+  { name: 'register', description: 'Create your panel + billing account', aliases: ['signup', 'join'] },
+  { name: 'verify', description: 'Verify your account with the OTP code', aliases: ['otp'] },
+  { name: 'account', description: 'Show your account, verification status and wallet balance', aliases: ['profile', 'me'] },
+  { name: 'wallet', description: 'Wallet: balance, history, manual UPI top-up and redeem codes', aliases: ['bal', 'balance'] },
+  { name: 'shop', description: 'Browse server plans and buy one with your wallet balance', aliases: ['store'] },
+  { name: 'orders', description: 'View your orders (add an id for order details)', aliases: ['order'] },
+  { name: 'invoices', description: 'View your invoices (add an id for invoice details)', aliases: ['invoice', 'bills'] },
+  { name: 'services', description: 'View your services, expiry dates and renew buttons', aliases: ['myservers', 'myservices'] },
+  { name: 'plan', description: 'Admin: create, list, edit, toggle and delete billing plans', aliases: ['plans'] },
+  {
+    name: 'billing',
+    description: 'Admin: billing dashboard, balances, redeem codes, top-ups, refunds',
+    aliases: ['dashboard', 'badmin'],
   },
 ];
 
@@ -96,16 +114,27 @@ function buildHelpPayload(ctx) {
   return panel({
     title: 'Pterodactyl Panel Manager',
     body:
-      'Manage your Pterodactyl servers, nodes, users and backups right from Discord.\n\n' +
+      'Manage your Pterodactyl servers, nodes, users and backups right from Discord — ' +
+      'with Paymenter-style billing built in: register an account, verify it with a ' +
+      'Discord DM / email OTP, top up your wallet (manual UPI), buy a plan from the ' +
+      'shop and your server is provisioned automatically.\n\n' +
+      `**Getting started:** \`${prefix}register\` → \`${prefix}verify\` → ` +
+      `\`${prefix}wallet\` (top up) → \`${prefix}shop\` (buy a plan) → ` +
+      `\`${prefix}services\` (your servers + renewals). ` +
+      `\`${prefix}orders\` and \`${prefix}invoices\` show your billing history.\n\n` +
       `**Commands** — every command works as a prefix command (\`${prefix}command\`) ` +
       `and as a slash command (\`/command\`):\n\n${lines.join('\n')}`,
     buttons: [
-      { id: 'act:panel', label: 'Panel', style: 'primary' },
+      { id: 'bill:shop', label: 'Shop', style: 'primary' },
+      { id: 'bill:wallet', label: 'Wallet', style: 'secondary' },
+      { id: 'bill:services', label: 'My Services', style: 'secondary' },
+      { id: 'act:panel', label: 'Panel', style: 'secondary' },
       { id: 'act:servers:1', label: 'Servers', style: 'secondary' },
-      { id: 'act:nodes:1', label: 'Nodes', style: 'secondary' },
     ],
     footer:
-      'Panel-management commands are admin-only (bot owners and configured admin roles).',
+      'Billing commands are open to everyone (verified account required). ' +
+      'Panel-management, plan and billing-admin commands are admin-only ' +
+      '(bot owners and configured admin roles). Credit: Its2Pawan',
   });
 }
 

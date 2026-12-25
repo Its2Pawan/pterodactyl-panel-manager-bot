@@ -13,6 +13,11 @@ const { PteroClient } = require('./ptero/client');
 const { errorPanel } = require('./components/ui');
 const { handleComponent, handleModal } = require('./handlers/interactions');
 const store = require('./billing/store');
+const currencyMod = require('./billing/currency');
+const paymentsMod = require('./billing/payments');
+const { startWebhookServer } = require('./billing/webhook');
+const paymentPanels = require('./billing/payment-panels');
+const paymentFlow = require('./billing/payment-flow');
 const {
   handleBillingComponent,
   handleBillingModal,
@@ -74,7 +79,9 @@ async function main() {
 
   const ptero = new PteroClient(config);
   store.initStore(config.dbPath);
-  logger.info(`Billing database ready (${config.dbPath || 'data/billing.db'}).`);
+  currencyMod.ensureCurrencies();
+  paymentsMod.ensurePayments();
+  logger.info(`Billing database ready (${config.dbPath || 'data/billing.db'}). Default currency INR | ₹ unless admin changed it.`);
   const base = { config, ptero, store };
   const commands = loadCommands();
   logger.info(`Loaded ${new Set(commands.values()).size} commands.`);
@@ -89,6 +96,38 @@ async function main() {
     partials: [Partials.Channel],
   });
   base.client = client;
+
+  // Optional payment webhook listener (polling via Check Payment
+  // works without it when the host keeps ports closed).
+  if (config.webhookPort) {
+    const webhookServer = startWebhookServer({
+      port: config.webhookPort,
+      logger,
+      onCredited: async (payment) => {
+        try {
+          const owner = store.getUserById(payment.userId ?? payment.user_id);
+          if (!owner || !owner.discordId) return;
+          const discordUser = await client.users.fetch(String(owner.discordId));
+          if (!discordUser) return;
+          await discordUser.send(paymentPanels.buildPaymentReceiptPanel({
+            payment,
+            amountDisplay: paymentFlow.fmt(
+              payment.amountMinor ?? payment.amount_minor,
+              payment.currency || 'INR',
+            ),
+            creditDisplay: paymentFlow.fmt(
+              payment.creditMinor ?? payment.credit_minor,
+              'INR',
+            ),
+            balanceDisplay: paymentFlow.balanceDisplay(owner.id),
+          }));
+        } catch (_) { /* DMs closed */ }
+      },
+    });
+    if (webhookServer) {
+      logger.info(`Payment webhook listener on port ${config.webhookPort} (/webhooks/razorpay|stripe|adyen|famgateway).`);
+    }
+  }
 
   client.once('ready', () => {
     logger.info(`Logged in as ${client.user.tag} — prefix "${config.prefix}", panel ${config.panelUrl}`);

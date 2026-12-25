@@ -32,6 +32,15 @@
  *                          default true
  *   SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS /
  *   SMTP_FROM              SMTP settings for verification emails
+ *   DEFAULT_CURRENCY       Default currency, default INR (₹)
+ *   WEBHOOK_PORT           Optional payment webhook HTTP port
+ *   PAYMENT_RETURN_URL     Return URL after gateway payment
+ *   RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET
+ *   STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET /
+ *   STRIPE_SUCCESS_URL / STRIPE_CANCEL_URL
+ *   ADYEN_API_KEY / ADYEN_MERCHANT_ACCOUNT / ADYEN_ENV /
+ *   ADYEN_HMAC_KEY / ADYEN_RETURN_URL
+ *   FAMGATEWAY_API_KEY / FAMGATEWAY_WEBHOOK_SECRET
  */
 
 const REQUIRED_ENV_VARS = [
@@ -92,6 +101,14 @@ const config = {
   adminChannelId: null,
   emailVerification: 'auto',
   suspendOnExpiry: true,
+  webhookPort: null,
+  paymentReturnUrl: null,
+  gateways: {
+    razorpay: { keyId: '', keySecret: '', webhookSecret: '' },
+    stripe: { secretKey: '', webhookSecret: '', successUrl: '', cancelUrl: '' },
+    adyen: { apiKey: '', merchantAccount: '', env: 'test', hmacKey: '', returnUrl: '' },
+    famgateway: { apiKey: '', webhookSecret: '' },
+  },
   smtp: {
     host: '',
     port: 587,
@@ -119,7 +136,7 @@ function readEnv() {
   // Billing
   config.dbPath = (env.DB_PATH || '').trim() || './data/billing.db';
   config.currency =
-    (env.CURRENCY || '').trim().toUpperCase() || 'INR';
+    (env.DEFAULT_CURRENCY || env.CURRENCY || '').trim().toUpperCase() || 'INR';
   config.upiId = (env.UPI_ID || '').trim() || null;
   config.logChannelId = (env.LOG_CHANNEL_ID || '').trim() || null;
   config.adminChannelId = (env.ADMIN_CHANNEL_ID || '').trim() || null;
@@ -134,6 +151,35 @@ function readEnv() {
     : 'auto';
 
   config.suspendOnExpiry = parseBool(env.SUSPEND_ON_EXPIRY, true);
+
+  const webhookPort = Number.parseInt(env.WEBHOOK_PORT, 10);
+  config.webhookPort =
+    Number.isFinite(webhookPort) && webhookPort > 0 ? webhookPort : null;
+  config.paymentReturnUrl = (env.PAYMENT_RETURN_URL || '').trim() || null;
+  config.gateways = {
+    razorpay: {
+      keyId: (env.RAZORPAY_KEY_ID || '').trim(),
+      keySecret: env.RAZORPAY_KEY_SECRET || '',
+      webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || '',
+    },
+    stripe: {
+      secretKey: env.STRIPE_SECRET_KEY || '',
+      webhookSecret: env.STRIPE_WEBHOOK_SECRET || '',
+      successUrl: (env.STRIPE_SUCCESS_URL || '').trim(),
+      cancelUrl: (env.STRIPE_CANCEL_URL || '').trim(),
+    },
+    adyen: {
+      apiKey: env.ADYEN_API_KEY || '',
+      merchantAccount: (env.ADYEN_MERCHANT_ACCOUNT || '').trim(),
+      env: (env.ADYEN_ENV || 'test').trim().toLowerCase() === 'live' ? 'live' : 'test',
+      hmacKey: env.ADYEN_HMAC_KEY || '',
+      returnUrl: (env.ADYEN_RETURN_URL || '').trim(),
+    },
+    famgateway: {
+      apiKey: env.FAMGATEWAY_API_KEY || '',
+      webhookSecret: env.FAMGATEWAY_WEBHOOK_SECRET || '',
+    },
+  };
 
   const smtpPort = Number.parseInt(env.SMTP_PORT, 10);
   config.smtp = {

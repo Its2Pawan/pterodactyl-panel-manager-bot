@@ -5,8 +5,11 @@
  *
  * Every panel is a single Container with a black-and-white premium
  * look: a "## ⚫ Title" heading, a separator, body/field text
- * displays, then select menus and button rows. No accent colour is
- * ever set on the container.
+ * displays, optional media gallery, then select menus and button
+ * rows (including link buttons). No accent colour is ever set on
+ * the container, and no ANSI colour blocks are used — plain
+ * Discord markdown only (headings, bold, inline code, blockquote,
+ * separators, "-#" footer).
  *
  * Panels return a ready-to-send payload:
  *   { components: [ContainerBuilder], flags: MessageFlags.IsComponentsV2 }
@@ -18,6 +21,8 @@ const {
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   MessageFlags,
   SeparatorBuilder,
   SeparatorSpacingSize,
@@ -35,6 +40,9 @@ const LIMITS = {
   selectOptions: 25,
   buttonsPerRow: 5,
   codeBlock: 1800,
+  mediaItems: 10,
+  mediaDescription: 1024,
+  url: 512,
 };
 
 const BUTTON_STYLES = {
@@ -94,11 +102,70 @@ function btn({ id, customId, label, style, disabled } = {}) {
     .setDisabled(Boolean(disabled));
 }
 
+/** Only http(s) URLs may become link buttons / gallery media. */
+function isHttpUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  if (url.length > LIMITS.url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Build a link button (ButtonStyle.Link, no customId).
+ * Returns null for a missing/non-http(s) URL so callers can filter
+ * it out instead of sending a payload Discord would reject.
+ * @param {{label: string, url: string, disabled?: boolean}} opts
+ * @returns {ButtonBuilder|null}
+ */
+function linkBtn({ label, url, disabled } = {}) {
+  if (!isHttpUrl(url)) return null;
+  return new ButtonBuilder()
+    .setLabel(truncate(label || 'Open Link', LIMITS.buttonLabel))
+    .setStyle(ButtonStyle.Link)
+    .setURL(url)
+    .setDisabled(Boolean(disabled));
+}
+
+/**
+ * Build a media gallery from [{ url, description?, spoiler? }]
+ * (plain URL strings are accepted too). Invalid entries are
+ * dropped and the gallery is capped at 10 items.
+ * Returns null when nothing valid remains.
+ * @param {Array<{url: string, description?: string, spoiler?: boolean}|string>} media
+ * @returns {MediaGalleryBuilder|null}
+ */
+function mediaGallery(media) {
+  if (!Array.isArray(media)) return null;
+  const items = [];
+  for (const entry of media) {
+    if (items.length >= LIMITS.mediaItems) break;
+    const url = typeof entry === 'string' ? entry : entry && entry.url;
+    if (!isHttpUrl(url)) continue;
+    const item = new MediaGalleryItemBuilder().setURL(url);
+    const description =
+      entry && typeof entry === 'object' ? entry.description : null;
+    if (description) {
+      item.setDescription(truncate(description, LIMITS.mediaDescription));
+    }
+    if (entry && typeof entry === 'object' && entry.spoiler) {
+      item.setSpoiler(true);
+    }
+    items.push(item);
+  }
+  if (items.length === 0) return null;
+  return new MediaGalleryBuilder().addItems(items);
+}
+
 /**
  * Build a string select menu. Options are capped at 25 and every
  * label/value/description is truncated to Discord's 100-char limit.
  * @param {{id: string, placeholder?: string,
- *          options: Array<{label: string, value: string, description?: string}>}} opts
+ *          options: Array<{label: string, value: string,
+ *                          description?: string, default?: boolean}>}} opts
  * @returns {StringSelectMenuBuilder}
  */
 function selectMenu({ id, customId, placeholder, options } = {}) {
@@ -120,6 +187,7 @@ function selectMenu({ id, customId, placeholder, options } = {}) {
       if (option.description) {
         built.description = truncate(option.description, LIMITS.selectOption);
       }
+      if (option.default) built.default = true;
       return built;
     });
 
@@ -141,11 +209,25 @@ function textDisplay(content) {
  * @param {string} [opts.body]    Main body text (markdown).
  * @param {Array<{name: string, value: string}>} [opts.fields]
  * @param {Array<{id: string, label: string, style?: string, disabled?: boolean}>} [opts.buttons]
+ * @param {Array<{label: string, url: string, disabled?: boolean}>} [opts.linkButtons]
+ *        Link buttons (ButtonStyle.Link), rendered as their own
+ *        row(s) before the normal buttons. Invalid URLs are skipped.
+ * @param {Array<{url: string, description?: string, spoiler?: boolean}|string>} [opts.media]
+ *        Media gallery inside the container, after body/fields.
  * @param {Array<{id: string, placeholder?: string, options: Array}>} [opts.selects]
  * @param {string} [opts.footer]  Small muted footer line.
  * @returns {{components: ContainerBuilder[], flags: number}}
  */
-function panel({ title, body, fields, buttons, selects, footer } = {}) {
+function panel({
+  title,
+  body,
+  fields,
+  buttons,
+  linkButtons,
+  media,
+  selects,
+  footer,
+} = {}) {
   const container = new ContainerBuilder();
   // Intentionally no setAccentColor(): black-and-white premium look.
 
@@ -175,11 +257,25 @@ function panel({ title, body, fields, buttons, selects, footer } = {}) {
     }
   }
 
+  const gallery = mediaGallery(media);
+  if (gallery) container.addMediaGalleryComponents(gallery);
+
   if (Array.isArray(selects)) {
     for (const select of selects) {
       if (!select) continue;
       container.addActionRowComponents(
         new ActionRowBuilder().addComponents(selectMenu(select)),
+      );
+    }
+  }
+
+  if (Array.isArray(linkButtons) && linkButtons.length > 0) {
+    const valid = linkButtons.map((button) => linkBtn(button || {})).filter(Boolean);
+    for (let i = 0; i < valid.length; i += LIMITS.buttonsPerRow) {
+      container.addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+          valid.slice(i, i + LIMITS.buttonsPerRow),
+        ),
       );
     }
   }
@@ -245,6 +341,9 @@ module.exports = {
   successPanel,
   confirmPanel,
   btn,
+  linkBtn,
+  linkButton: linkBtn,
+  mediaGallery,
   selectMenu,
   truncate,
   codeBlock,

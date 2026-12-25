@@ -25,7 +25,12 @@
     "hosting",
     "billing",
     "paymenter",
-    "wallet"
+    "wallet",
+    "payment-gateway",
+    "razorpay",
+    "stripe",
+    "adyen",
+    "currency"
   ],
   "license": "MIT",
   "main": "src/index.js",
@@ -39,5 +44,5 @@
     "deploy": "node deploy-commands.js",
     "start": "node src/index.js"
   },
-  "version": "2.0.0"
+  "version": "2.1.0"
 }

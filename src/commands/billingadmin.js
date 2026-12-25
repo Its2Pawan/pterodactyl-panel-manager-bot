@@ -13,6 +13,10 @@
  *   /billing action:smtp        [target:<test email>]
  *   /billing action:refund      id:<serviceId>
  *   /billing action:suspenduser target:<discordId>
+ *   /billing action:gateways            gateway config status (keys hidden)
+ *   /billing action:currency            list currencies (default INR | ₹)
+ *   /billing action:currency target:USD amount:84 mode:set note:$
+ *   /billing action:currency target:USD mode:default|enable|disable
  *
  *   +billing stats | users | user <id> | balance <id> <amount> <add|remove|set> [note]
  *   +billing redeem <amount> [maxUses] [expiryDays] | +billing redeem list
@@ -50,9 +54,90 @@ const {
 
 const ACTIONS = [
   'stats', 'users', 'user', 'balance', 'redeem',
-  'topups', 'smtp', 'refund', 'suspenduser',
+  'topups', 'smtp', 'refund', 'suspenduser', 'gateways', 'currency',
 ];
-const ACTION_ALIASES = { dashboard: 'stats', suspend: 'suspenduser', topup: 'topups' };
+const ACTION_ALIASES = {
+  dashboard: 'stats', suspend: 'suspenduser', topup: 'topups',
+  gateway: 'gateways', currencies: 'currency', curr: 'currency',
+};
+
+const gatewaysMod = require('../billing/gateways');
+const currencyMod = require('../billing/currency');
+const paymentPanels = require('../billing/payment-panels');
+
+/** Admin: gateway configuration status. Keys are never shown. */
+async function showGateways(ctx) {
+  await ctx.reply(paymentPanels.buildGatewayAdminPanel({
+    statuses: gatewaysMod.gatewayStatus(),
+  }));
+}
+
+/**
+ * Admin: currency list / set rate / default / enable / disable.
+ * Prefix: +billing currency | set USD 84 $ | default USD | enable USD
+ * Slash:  action:currency target:USD amount:84 mode:set note:$
+ */
+async function manageCurrency(ctx, { args, fromPrefix, target, amount, mode, note }) {
+  currencyMod.ensureCurrencies();
+  let verb = 'list';
+  let code = null;
+  let rate = null;
+  let symbol = null;
+  if (fromPrefix) {
+    verb = String(args[1] || 'list').toLowerCase();
+    if (['set', 'default', 'enable', 'disable'].includes(verb)) {
+      code = String(args[2] || '').toUpperCase() || null;
+      rate = args[3] !== undefined ? Number(args[3]) : null;
+      symbol = args[4] || null;
+    } else {
+      verb = 'list';
+    }
+  } else {
+    verb = String(mode || 'list').toLowerCase();
+    code = target ? String(target).toUpperCase() : null;
+    rate = amount !== null && amount !== undefined ? Number(amount) : null;
+    symbol = note || null;
+    if (!['set', 'default', 'enable', 'disable'].includes(verb)) verb = 'list';
+  }
+
+  if (verb === 'list') {
+    await ctx.reply(paymentPanels.buildCurrencyAdminPanel({
+      currencies: currencyMod.listCurrencies(),
+    }));
+    return;
+  }
+  if (!code || !/^[A-Z]{3}$/.test(code)) {
+    await ctx.reply(errorPanel(
+      'Give a 3-letter currency code, e.g. `+billing currency set USD 84 $` or `+billing currency default INR`.',
+      'Billing — Currency',
+    ));
+    return;
+  }
+  if (verb === 'set') {
+    if (!Number.isFinite(rate) || rate <= 0) {
+      await ctx.reply(errorPanel(
+        'Rate must be the INR value of 1 unit, e.g. USD 84 means $1 = ₹84.',
+        'Billing — Currency',
+      ));
+      return;
+    }
+    const existing = currencyMod.getCurrency(code);
+    currencyMod.upsertCurrency({
+      code,
+      symbol: symbol || (existing && existing.symbol) || code,
+      rateToInr: rate,
+      decimals: existing ? existing.decimals : (code === 'JPY' ? 0 : 2),
+      enabled: true,
+    });
+  } else if (verb === 'default') {
+    currencyMod.setDefaultCurrency(code);
+  } else if (verb === 'enable' || verb === 'disable') {
+    currencyMod.setCurrencyEnabled(code, verb === 'enable');
+  }
+  await ctx.reply(paymentPanels.buildCurrencyAdminPanel({
+    currencies: currencyMod.listCurrencies(),
+  }));
+}
 
 /** Extract a Discord ID from a mention / raw ID string. */
 function discordIdOf(target) {
@@ -579,13 +664,13 @@ async function toggleUserSuspend(ctx, userId) {
 
 const billingCommand = {
   name: 'billing',
-  description: 'Admin: billing dashboard, balances, redeem codes, top-ups, refunds',
+  description: 'Admin: billing dashboard, balances, gateways, currencies, top-ups, refunds',
   aliases: ['dashboard', 'badmin'],
   options: [
-    { name: 'action', type: 'string', description: 'stats | users | user | balance | redeem | topups | smtp | refund | suspenduser', required: false },
-    { name: 'target', type: 'string', description: 'Discord ID / mention (or test email for smtp)', required: false },
-    { name: 'amount', type: 'string', description: 'Amount, e.g. 500 or 99.50', required: false },
-    { name: 'mode', type: 'string', description: 'add | remove | set (balance)', required: false },
+    { name: 'action', type: 'string', description: 'stats | users | balance | redeem | topups | smtp | refund | gateways | currency', required: false },
+    { name: 'target', type: 'string', description: 'Discord ID / mention, test email (smtp), or currency code (currency)', required: false },
+    { name: 'amount', type: 'string', description: 'Amount, or INR rate for currency set (USD 84)', required: false },
+    { name: 'mode', type: 'string', description: 'add | remove | set (balance) · set | default | enable | disable (currency)', required: false },
     { name: 'id', type: 'integer', description: 'Service ID (refund) or expiry days (redeem)', required: false },
     { name: 'uses', type: 'integer', description: 'Max uses (redeem code)', required: false },
     { name: 'note', type: 'string', description: 'Note shown in the transaction log / DM', required: false },
@@ -659,6 +744,12 @@ const billingCommand = {
         }
         case 'smtp':
           await smtpStatus(ctx, target);
+          return;
+        case 'gateways':
+          await showGateways(ctx);
+          return;
+        case 'currency':
+          await manageCurrency(ctx, { args, fromPrefix, target, amount, mode, note });
           return;
         case 'refund': {
           const serviceId = fromPrefix

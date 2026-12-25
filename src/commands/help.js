@@ -29,7 +29,7 @@ const FALLBACK_COMMANDS = [
   { name: 'register', description: 'Create your panel + billing account', aliases: ['signup', 'join'] },
   { name: 'verify', description: 'Verify your account with the OTP code', aliases: ['otp'] },
   { name: 'account', description: 'Show your account, verification status and wallet balance', aliases: ['profile', 'me'] },
-  { name: 'wallet', description: 'Wallet: balance, history, manual UPI top-up and redeem codes', aliases: ['bal', 'balance'] },
+  { name: 'wallet', description: 'Wallet: balance, gateway top-up, currency and redeem codes', aliases: ['bal', 'balance'] },
   { name: 'shop', description: 'Browse server plans and buy one with your wallet balance', aliases: ['store'] },
   { name: 'orders', description: 'View your orders (add an id for order details)', aliases: ['order'] },
   { name: 'invoices', description: 'View your invoices (add an id for invoice details)', aliases: ['invoice', 'bills'] },
@@ -37,7 +37,7 @@ const FALLBACK_COMMANDS = [
   { name: 'plan', description: 'Admin: create, list, edit, toggle and delete billing plans', aliases: ['plans'] },
   {
     name: 'billing',
-    description: 'Admin: billing dashboard, balances, redeem codes, top-ups, refunds',
+    description: 'Admin: billing dashboard, balances, gateways, currencies, top-ups',
     aliases: ['dashboard', 'badmin'],
   },
 ];
@@ -116,7 +116,7 @@ function buildHelpPayload(ctx) {
     body:
       'Manage your Pterodactyl servers, nodes, users and backups right from Discord — ' +
       'with Paymenter-style billing built in: register an account, verify it with a ' +
-      'Discord DM / email OTP, top up your wallet (manual UPI), buy a plan from the ' +
+      'Discord DM / email OTP, top up your wallet (Razorpay / Stripe / Adyen / FamGateway / manual UPI), buy a plan from the ' +
       'shop and your server is provisioned automatically.\n\n' +
       `**Getting started:** \`${prefix}register\` → \`${prefix}verify\` → ` +
       `\`${prefix}wallet\` (top up) → \`${prefix}shop\` (buy a plan) → ` +

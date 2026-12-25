@@ -43,6 +43,7 @@ const {
 const { panel, errorPanel, truncate } = require('../components/ui');
 const store = require('./store');
 const { formatMoney, formatDate } = require('./format');
+const currencyMod = require('./currency');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_PLANS_SHOWN = 25; // Discord select/button ceiling per panel
@@ -59,6 +60,25 @@ function money(ctx, minor) {
     return formatMoney(value, currencyOf(ctx));
   } catch (_) {
     return `${(value / 100).toFixed(2)} ${currencyOf(ctx)}`;
+  }
+}
+
+/**
+ * Display an INR-minor amount in the user's display currency
+ * (default INR | ₹), keeping the INR value visible when converted.
+ * Wallet/plan prices are always stored in INR paise.
+ */
+function moneyUser(ctx, user, minorInr) {
+  const value = Number(minorInr) || 0;
+  try {
+    currencyMod.ensureCurrencies();
+    const row = user && user.id ? currencyMod.getUserCurrency(user.id) : null;
+    const code = (row && row.code) || 'INR';
+    if (code === 'INR') return currencyMod.formatCurrency(value, 'INR');
+    const converted = currencyMod.convertFromInr(value, code);
+    return `${currencyMod.formatCurrency(converted, code)} (${currencyMod.formatCurrency(value, 'INR')})`;
+  } catch (_) {
+    return money(ctx, value);
   }
 }
 
@@ -162,7 +182,7 @@ async function buildShopPanel(ctx, user) {
     return panel({
       title: 'Shop',
       body:
-        `Your balance: **${money(ctx, balanceOf(wallet))}**\n\n` +
+        `Your balance: **${moneyUser(ctx, user, balanceOf(wallet))}**\n\n` +
         'No plans are available right now. Please check back later.',
       buttons: [
         { id: 'bill:wallet', label: 'My Wallet', style: 'secondary' },
@@ -177,7 +197,7 @@ async function buildShopPanel(ctx, user) {
   const fields = plans.map((plan, i) => {
     const stock = left[i] === null ? 'Unlimited stock' : left[i] > 0 ? `${left[i]} in stock` : 'Out of stock';
     const lines = [
-      `**${money(ctx, plan.priceMinor)}** / ${plan.durationDays} days · ${stock}`,
+      `**${moneyUser(ctx, user, plan.priceMinor)}** / ${plan.durationDays} days · ${stock}`,
       specsLine(plan),
     ];
     if (plan.description) lines.push(esc(truncate(plan.description, 160)));
@@ -187,7 +207,7 @@ async function buildShopPanel(ctx, user) {
   return panel({
     title: 'Shop — Server Plans',
     body:
-      `Your balance: **${money(ctx, balanceOf(wallet))}**\n` +
+      `Your balance: **${moneyUser(ctx, user, balanceOf(wallet))}**\n` +
       'Pick a plan below to review it before buying. The price is deducted ' +
       'from your wallet only when you confirm.',
     fields,
@@ -241,7 +261,7 @@ async function buildWalletPanel(ctx, user, opts = {}) {
   const fields = [
     {
       name: 'Balance',
-      value: `**${money(ctx, balanceOf(wallet))}**`,
+      value: `**${moneyUser(ctx, user, balanceOf(wallet))}**`,
     },
     {
       name: opts.history ? `Transaction History (last ${txs.length})` : 'Recent Transactions',
@@ -267,7 +287,7 @@ async function buildWalletPanel(ctx, user, opts = {}) {
       { id: 'bill:redeem', label: 'Redeem Code', style: 'secondary' },
       { id: 'bill:shop', label: 'Shop', style: 'success' },
     ],
-    footer: 'Balance is added after an admin approves your top-up. Credit: Its2Pawan',
+    footer: 'Gateway payments credit automatically. Manual UPI needs admin approval. Credit: Its2Pawan',
   });
 }
 

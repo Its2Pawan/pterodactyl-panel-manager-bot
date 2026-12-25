@@ -153,6 +153,45 @@ CREATE TABLE IF NOT EXISTS topup_requests (
 );
 CREATE INDEX IF NOT EXISTS idx_topups_user ON topup_requests (user_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_topups_status ON topup_requests (status, id);
+
+CREATE TABLE IF NOT EXISTS currencies (
+  code        TEXT PRIMARY KEY,
+  symbol      TEXT,
+  rate_to_inr REAL,
+  decimals    INTEGER DEFAULT 2,
+  enabled     INTEGER DEFAULT 1,
+  is_default  INTEGER DEFAULT 0,
+  updated_at  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_currencies_enabled ON currencies (enabled, is_default);
+
+CREATE TABLE IF NOT EXISTS user_currency (
+  user_id    INTEGER PRIMARY KEY,
+  currency   TEXT,
+  updated_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS payments (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id          INTEGER,
+  gateway          TEXT,
+  gateway_order_id TEXT,
+  amount_minor     INTEGER,
+  currency         TEXT,
+  credit_minor     INTEGER,
+  status           TEXT DEFAULT 'pending',
+  payment_url      TEXT,
+  qr_url           TEXT,
+  raw_status       TEXT,
+  credited_at      TEXT,
+  expires_at       TEXT,
+  created_at       TEXT,
+  updated_at       TEXT,
+  UNIQUE (gateway, gateway_order_id)
+);
+CREATE INDEX IF NOT EXISTS idx_payments_user ON payments (user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_status ON payments (status, id);
+CREATE INDEX IF NOT EXISTS idx_payments_gateway_order ON payments (gateway, gateway_order_id);
 `;
 
 /**

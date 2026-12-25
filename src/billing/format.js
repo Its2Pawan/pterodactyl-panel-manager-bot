@@ -15,7 +15,11 @@ const CURRENCY_SYMBOLS = {
   USD: '$',
   EUR: '€',
   GBP: '£',
+  JPY: '¥',
 };
+
+/** Currencies whose minor unit is the whole unit (no fraction digits). */
+const ZERO_DECIMAL_CURRENCIES = new Set(['JPY']);
 
 /**
  * Parse a user-typed amount into integer minor units.
@@ -30,7 +34,7 @@ function parseAmountToMinor(input) {
 
   const cleaned = String(input)
     .trim()
-    .replace(/[₹$€£,\s]/g, '')
+    .replace(/[₹$€£¥,\s]/g, '')
     .replace(/^[A-Za-z]{3}/, ''); // tolerate a leading currency code
 
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
@@ -43,8 +47,9 @@ function parseAmountToMinor(input) {
 
 /**
  * Format minor units for display: formatMoney(10000, 'INR') → "₹100.00",
- * formatMoney(2599, 'USD') → "$25.99", unknown currencies → "CUR 100.00".
- * Negatives render as "-₹100.00".
+ * formatMoney(2599, 'USD') → "$25.99", formatMoney(1000, 'JPY') → "¥1,000"
+ * (zero-decimal: the minor unit is the yen itself), unknown currencies
+ * → "CUR 100.00". Negatives render as "-₹100.00".
  *
  * @param {number} minor
  * @param {string} [currency]
@@ -52,11 +57,12 @@ function parseAmountToMinor(input) {
  */
 function formatMoney(minor, currency = 'INR') {
   const code = String(currency || 'INR').trim().toUpperCase() || 'INR';
-  const value = (Number(minor) || 0) / 100;
+  const decimals = ZERO_DECIMAL_CURRENCIES.has(code) ? 0 : 2;
+  const value = (Number(minor) || 0) / 10 ** decimals;
   const locale = code === 'INR' ? 'en-IN' : 'en-US';
   const amount = Math.abs(value).toLocaleString(locale, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   });
   const symbol = CURRENCY_SYMBOLS[code];
   const body = symbol ? `${symbol}${amount}` : `${code} ${amount}`;
@@ -86,6 +92,7 @@ function formatDate(iso) {
 }
 
 module.exports = {
+  CURRENCY_SYMBOLS,
   parseAmountToMinor,
   formatMoney,
   formatDate,

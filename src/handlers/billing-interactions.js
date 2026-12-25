@@ -22,6 +22,9 @@
  *   bill:plan*                       plan wizard/admin (plan.js delegate)
  *   bill:refundconfirm:<serviceId>:<0|1>          refund (admin)
  *   bill:usersuspend:<userId>        suspend/unsuspend user (admin)
+ *   bill:gateway:<amountMinor>:<cur> gateway picked (select) -> payment
+ *   bill:paycheck:<paymentId>        poll gateway, credit once on paid
+ *   bill:currency                    display currency picked (select)
  *
  * Modals:
  *   bill:registerModal   username, email, password
@@ -59,6 +62,8 @@ const adminPanels = loadModule('billing', 'admin-panels');
 const planCommand = loadModule('commands', 'plan');
 const billingAdmin = loadModule('commands', 'billingadmin');
 const ordersCommands = loadModule('commands', 'orders');
+const paymentFlow = loadModule('billing', 'payment-flow');
+const currencyMod = loadModule('billing', 'currency');
 
 const ADMIN_ACTIONS = new Set([
   'dashboard',
@@ -429,6 +434,51 @@ async function handleBillingComponent(interaction, base) {
         return true;
       }
 
+      // ------------------------------------------------------ payments
+      case 'gateway': {
+        const user = await gateUser(interaction, base);
+        if (!user) return true;
+        mode = 'update';
+        const ctx = makeCtx(interaction, base, mode);
+        await ctx.defer();
+        const gatewayId = interaction.values && interaction.values[0];
+        const amountMinor = Number.parseInt(arg, 10);
+        const currencyCode = parts[3] || 'INR';
+        if (!gatewayId || !Number.isInteger(amountMinor) || amountMinor <= 0) {
+          await ctx.reply(errorPanel('Invalid payment selection. Start again with `+wallet topup 100`.'));
+          return true;
+        }
+        await ctx.reply(
+          await paymentFlow.createGatewayPayment(ctx, user, gatewayId, amountMinor, currencyCode),
+        );
+        return true;
+      }
+
+      case 'paycheck': {
+        const user = await gateUser(interaction, base);
+        if (!user) return true;
+        mode = 'update';
+        const ctx = makeCtx(interaction, base, mode);
+        await ctx.defer();
+        await ctx.reply(await paymentFlow.checkPaymentFlow(ctx, user, arg));
+        return true;
+      }
+
+      case 'currency': {
+        const user = await gateUser(interaction, base);
+        if (!user) return true;
+        mode = 'update';
+        const ctx = makeCtx(interaction, base, mode);
+        await ctx.defer();
+        const code = interaction.values && interaction.values[0];
+        await ctx.reply(
+          code
+            ? paymentFlow.setUserCurrencyPanel(user, code)
+            : paymentFlow.currencySelectPanel(user),
+        );
+        return true;
+      }
+
       // ------------------------------------------------------ history
       case 'services':
       case 'orders':
@@ -663,23 +713,21 @@ async function handleBillingModal(interaction, base) {
       case 'bill:topupModal': {
         const user = await auth.requireVerified(ctx);
         if (!user) return true;
-        const amountMinor =
-          format && format.parseAmountToMinor
-            ? format.parseAmountToMinor(modalField(interaction, 'amount'))
-            : null;
+        const row = paymentFlow.userCurrencyRow(user.id);
+        let amountMinor = null;
+        try {
+          amountMinor = currencyMod.parseAmountForCurrency(
+            modalField(interaction, 'amount'),
+            row.code,
+          );
+        } catch (_) { amountMinor = null; }
         if (!amountMinor || amountMinor <= 0) {
           await ctx.reply(
             errorPanel('Enter a valid amount greater than 0, e.g. `100` or `99.50`.', 'Invalid Amount'),
           );
           return true;
         }
-        const result = await shop.requestTopup(
-          ctx,
-          user,
-          amountMinor,
-          modalField(interaction, 'note') || null,
-        );
-        if (result && result.panel) await ctx.reply(result.panel);
+        await ctx.reply(await paymentFlow.startTopup(ctx, user, amountMinor));
         return true;
       }
 

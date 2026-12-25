@@ -3,3 +3,7 @@ node_modules
 logs
 *.log
 .DS_Store
+data/
+*.db
+*.db-wal
+*.db-shm

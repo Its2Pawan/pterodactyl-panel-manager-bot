@@ -1,1 +1,43 @@
-{"author":"Its2Pawan","bugs":{"url":"https://github.com/Its2Pawan/pterodactyl-panel-manager-bot/issues"},"dependencies":{"discord.js":"^14.16.3","dotenv":"^16.4.5","ws":"^8.18.0"},"description":"Discord bot Pterodactyl Panel Manager with Components V2 UI — manage Pterodactyl servers, nodes, users, backups from Discord (discord.js v14)","engines":{"node":">=18"},"homepage":"https://its2pawan.us.ci","keywords":["discord-bot","pterodactyl","pterodactyl-panel","panel-manager","components-v2","discord-js","server-manager","hosting"],"license":"MIT","main":"src/index.js","name":"pterodactyl-panel-manager-bot","repository":{"type":"git","url":"https://github.com/Its2Pawan/pterodactyl-panel-manager-bot"},"scripts":{"check":"node scripts/check.js","deploy":"node deploy-commands.js","start":"node src/index.js"},"version":"1.0.0"}
+{
+  "author": "Its2Pawan",
+  "bugs": {
+    "url": "https://github.com/Its2Pawan/pterodactyl-panel-manager-bot/issues"
+  },
+  "dependencies": {
+    "discord.js": "^14.16.3",
+    "dotenv": "^16.4.5",
+    "ws": "^8.18.0",
+    "nodemailer": "^6.9.14"
+  },
+  "description": "Discord bot Pterodactyl Panel Manager with Components V2 UI and built-in billing — manage Pterodactyl servers, nodes, users, backups, wallets, plans and orders from Discord (discord.js v14)",
+  "engines": {
+    "node": ">=22"
+  },
+  "homepage": "https://its2pawan.us.ci",
+  "keywords": [
+    "discord-bot",
+    "pterodactyl",
+    "pterodactyl-panel",
+    "panel-manager",
+    "components-v2",
+    "discord-js",
+    "server-manager",
+    "hosting",
+    "billing",
+    "paymenter",
+    "wallet"
+  ],
+  "license": "MIT",
+  "main": "src/index.js",
+  "name": "pterodactyl-panel-manager-bot",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Its2Pawan/pterodactyl-panel-manager-bot"
+  },
+  "scripts": {
+    "check": "node scripts/check.js",
+    "deploy": "node deploy-commands.js",
+    "start": "node src/index.js"
+  },
+  "version": "2.0.0"
+}

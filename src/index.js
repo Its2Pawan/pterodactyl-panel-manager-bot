@@ -12,6 +12,11 @@ const logger = require('./utils/logger');
 const { PteroClient } = require('./ptero/client');
 const { errorPanel } = require('./components/ui');
 const { handleComponent, handleModal } = require('./handlers/interactions');
+const store = require('./billing/store');
+const {
+  handleBillingComponent,
+  handleBillingModal,
+} = require('./handlers/billing-interactions');
 
 function loadCommands() {
   const dir = path.join(__dirname, 'commands');
@@ -31,13 +36,17 @@ function loadCommands() {
   return commands;
 }
 
-function makeCtx({ base, user, member, args, optionValues, reply, defer, source }) {
+function makeCtx({ base, user, member, args, optionValues, reply, defer, source, interaction, message }) {
   return {
     ...base,
     user,
     member,
     args: args || [],
     source,
+    interaction: interaction || null,
+    message: message || null,
+    channel: (interaction && interaction.channel) || (message && message.channel) || null,
+    guild: (interaction && interaction.guild) || (message && message.guild) || null,
     options: {
       getString: (n) => (optionValues && optionValues[n] != null ? String(optionValues[n]) : null),
       getInteger: (n) => (optionValues && optionValues[n] != null ? parseInt(optionValues[n], 10) : null),
@@ -64,7 +73,9 @@ async function main() {
   }
 
   const ptero = new PteroClient(config);
-  const base = { config, ptero };
+  store.initStore(config.dbPath);
+  logger.info(`Billing database ready (${config.dbPath || 'data/billing.db'}).`);
+  const base = { config, ptero, store };
   const commands = loadCommands();
   logger.info(`Loaded ${new Set(commands.values()).size} commands.`);
 
@@ -81,6 +92,37 @@ async function main() {
 
   client.once('ready', () => {
     logger.info(`Logged in as ${client.user.tag} — prefix "${config.prefix}", panel ${config.panelUrl}`);
+    // Billing: suspend/expire services past their expiry (hourly).
+    const checkExpiry = async () => {
+      try {
+        const expired = store.listExpiredServices(new Date().toISOString());
+        for (const service of expired) {
+          if (config.suspendOnExpiry && service.pteroServerId) {
+            try { await ptero.suspendServer(service.pteroServerId); } catch (e) {
+              logger.warn(`Expiry suspend failed for service ${service.id}: ${e.message}`);
+            }
+          }
+          store.updateService(service.id, {
+            status: config.suspendOnExpiry ? 'suspended' : 'expired',
+          });
+          try {
+            const owner = store.getUserById(service.userId);
+            if (owner) {
+              const discordUser = await client.users.fetch(owner.discordId);
+              await discordUser.send(
+                `Your service **${service.serverName || service.id}** has expired. ` +
+                `Use ${config.prefix}services to renew it with your wallet balance.`,
+              );
+            }
+          } catch (_) { /* DMs closed */ }
+        }
+        if (expired.length) logger.info(`Expiry check: ${expired.length} service(s) expired.`);
+      } catch (err) {
+        logger.error('Expiry check error:', err);
+      }
+    };
+    checkExpiry();
+    setInterval(checkExpiry, 60 * 60 * 1000).unref();
   });
 
   client.on('interactionCreate', async (interaction) => {
@@ -101,6 +143,7 @@ async function main() {
           args: [],
           optionValues,
           source: 'slash',
+          interaction,
           defer: async () => {
             if (!deferred && !interaction.replied) {
               deferred = true;
@@ -114,9 +157,17 @@ async function main() {
         });
         await cmd.execute(ctx);
       } else if (interaction.isButton() || interaction.isStringSelectMenu()) {
-        await handleComponent(interaction, base);
+        if ((interaction.customId || '').startsWith('bill:')) {
+          await handleBillingComponent(interaction, base);
+        } else {
+          await handleComponent(interaction, base);
+        }
       } else if (interaction.isModalSubmit()) {
-        await handleModal(interaction, base);
+        if ((interaction.customId || '').startsWith('bill:')) {
+          await handleBillingModal(interaction, base);
+        } else {
+          await handleModal(interaction, base);
+        }
       }
     } catch (err) {
       logger.error('Interaction error:', err);
@@ -155,6 +206,7 @@ async function main() {
         args: parts,
         optionValues,
         source: 'prefix',
+        message,
         defer: async () => { try { await message.channel.sendTyping(); } catch (_) {} },
         reply: async (payload) => message.reply(payload),
       });

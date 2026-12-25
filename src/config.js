@@ -18,6 +18,20 @@
  *   PTERO_CLIENT_KEY       (required) Pterodactyl Client API key (ptlc_...)
  *   OWNER_IDS              (optional) Comma-separated Discord user IDs
  *   ADMIN_ROLE_IDS         (optional) Comma-separated Discord role IDs
+ *
+ * Billing (all optional):
+ *   DB_PATH                SQLite billing DB path, default ./data/billing.db
+ *   CURRENCY               Wallet/plan currency code, default INR
+ *   UPI_ID                 UPI ID shown for manual top-ups
+ *   LOG_CHANNEL_ID         Channel for billing/order logs
+ *   ADMIN_CHANNEL_ID       Channel for top-up approval requests
+ *   EMAIL_VERIFICATION     auto | required | off, default auto
+ *                          (auto = email OTP when SMTP is configured,
+ *                          otherwise Discord DM verification)
+ *   SUSPEND_ON_EXPIRY      Suspend servers when a service expires,
+ *                          default true
+ *   SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS /
+ *   SMTP_FROM              SMTP settings for verification emails
  */
 
 const REQUIRED_ENV_VARS = [
@@ -43,6 +57,17 @@ function normalizePanelUrl(value) {
   return String(value).trim().replace(/\/+$/, '');
 }
 
+/** Parse a boolean env value; `fallback` when unset/unrecognised. */
+function parseBool(value, fallback) {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+  if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+  return fallback;
+}
+
 /**
  * The live config object. `loadConfig()` mutates this same object so
  * modules that destructured `config` at require time always see the
@@ -58,6 +83,23 @@ const config = {
   clientKey: '',
   ownerIds: [],
   adminRoleIds: [],
+
+  // Billing
+  dbPath: './data/billing.db',
+  currency: 'INR',
+  upiId: null,
+  logChannelId: null,
+  adminChannelId: null,
+  emailVerification: 'auto',
+  suspendOnExpiry: true,
+  smtp: {
+    host: '',
+    port: 587,
+    secure: false,
+    user: '',
+    pass: '',
+    from: '',
+  },
 };
 
 /** Read the environment into `config` without validating anything. */
@@ -73,6 +115,40 @@ function readEnv() {
   config.clientKey = (env.PTERO_CLIENT_KEY || '').trim();
   config.ownerIds = parseIdList(env.OWNER_IDS);
   config.adminRoleIds = parseIdList(env.ADMIN_ROLE_IDS);
+
+  // Billing
+  config.dbPath = (env.DB_PATH || '').trim() || './data/billing.db';
+  config.currency =
+    (env.CURRENCY || '').trim().toUpperCase() || 'INR';
+  config.upiId = (env.UPI_ID || '').trim() || null;
+  config.logChannelId = (env.LOG_CHANNEL_ID || '').trim() || null;
+  config.adminChannelId = (env.ADMIN_CHANNEL_ID || '').trim() || null;
+
+  const emailVerification = (env.EMAIL_VERIFICATION || '')
+    .trim()
+    .toLowerCase();
+  config.emailVerification = ['auto', 'required', 'off'].includes(
+    emailVerification,
+  )
+    ? emailVerification
+    : 'auto';
+
+  config.suspendOnExpiry = parseBool(env.SUSPEND_ON_EXPIRY, true);
+
+  const smtpPort = Number.parseInt(env.SMTP_PORT, 10);
+  config.smtp = {
+    host: (env.SMTP_HOST || '').trim(),
+    port: Number.isFinite(smtpPort) && smtpPort > 0 ? smtpPort : 587,
+    // Port 465 is implicit TLS; default secure on for it unless the
+    // operator explicitly set SMTP_SECURE.
+    secure: parseBool(
+      env.SMTP_SECURE,
+      Number.isFinite(smtpPort) && smtpPort === 465,
+    ),
+    user: (env.SMTP_USER || '').trim(),
+    pass: env.SMTP_PASS || '',
+    from: (env.SMTP_FROM || '').trim(),
+  };
 
   return config;
 }
